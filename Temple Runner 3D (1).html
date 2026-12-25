@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Temple Runner 3D</title>
+<meta name="claude:search" content="A 3D endless temple runner. Swipe to change lanes, jump and slide, escape the monster, and finish missions to level up.">
+<style>
+:root{--bg:#1d2b24;--fg:#fff}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font-family:sans-serif;touch-action:none;user-select:none}
+canvas{display:block}
+#hud,#menu{position:fixed;left:0;right:0;text-shadow:0 2px 4px #000}
+#hud{top:0;padding:calc(env(safe-area-inset-top,0px) + 10px) 14px;font-size:17px;line-height:1.5}
+#menu{top:28%;margin:0 24px;padding:20px;text-align:center;background:#000a;border-radius:14px;font-size:18px;line-height:1.6}
+b{color:#ffd166}
+</style>
+</head>
+<body>
+<div id="hud"></div>
+<div id="menu"><h2>Temple Runner 3D</h2>बाएँ-दाएँ स्वाइप: लेन बदलो<br>ऊपर: कूदो · नीचे: फिसलो<br><br><b>शुरू करने के लिए टच करो</b></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=i=>document.getElementById(i);
+if(!window.THREE)$('menu').textContent='गेम लोड नहीं हुआ। इंटरनेट चालू करके पेज दोबारा खोलो।';
+const S=new THREE.Scene();S.background=new THREE.Color(0x87b8a8);S.fog=new THREE.Fog(0x87b8a8,20,65);
+const cam=new THREE.PerspectiveCamera(65,1,.1,100);
+const R=new THREE.WebGLRenderer({antialias:true});document.body.appendChild(R.domElement);
+function size(){R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
+size();addEventListener('resize',size);
+S.add(new THREE.HemisphereLight(0xffffff,0x445533,1.1));
+const M=c=>new THREE.MeshLambertMaterial({color:c});
+function box(w,h,d,c,x,y,z,p){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),M(c));m.position.set(x,y,z);(p||S).add(m);return m}
+box(7,1,200,0x9c8560,0,-.5,-80);box(80,1,200,0x2f5d3a,0,-3,-80);
+const deco=[];
+for(let i=0;i<24;i++){const g=new THREE.Group(),s=i%2?1:-1;
+ box(.9,5,.9,0x8d8d7a,0,2,0,g);box(1.4,.5,1.4,0x6f6f60,0,4.6,0,g);box(2.2,2.2,2.2,0x3f7d3c,s*2,1,-2,g);
+ g.position.set(s*4.6,0,-i*3.5);S.add(g);deco.push(g)}
+const lines=[];for(let i=0;i<25;i++)lines.push(box(7,.02,.12,0x6b5a40,0,.01,-i*3));
+function body(c,skin){const g=new THREE.Group();box(.8,.9,.5,c,0,1.15,0,g);box(.55,.55,.55,skin,0,1.9,0,g);
+ g.limbs=[[-.22,.7],[.22,.7],[-.55,1.5],[.55,1.5]].map(([x,y])=>{const l=new THREE.Group();l.position.set(x,y,0);box(.24,.7,.24,skin,0,-.35,0,l);g.add(l);return l});S.add(g);return g}
+const P=body(0xd1495b,0xe0a878),K=body(0x222222,0x3b3b3b);
+box(.12,.12,.1,0xff2200,-.14,1.95,.3,K);box(.12,.12,.1,0xff2200,.14,1.95,.3,K);K.scale.setScalar(1.15);
+let on=false,lane,vy,py,slide,speed,dist,coins,level=1,m,items=[],gap,t=0,wait=0,ac;
+try{level=+localStorage.getItem('lv')||1}catch(e){}
+function beep(f){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.08;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+.08)}
+const goal=()=>({c:10+level*5,d:150+level*100,j:2+level,s:1+level,u:Math.ceil(level/2),p:Math.ceil(level/3)});
+const chars=[['लाल',0xd1495b,0],['नीला',0x2176ff,50],['बैंगनी',0x8e44ad,150],['सुनहरा',0xffb000,300]];
+let bank=0,who=0,mag=0,dbl=0,sh=false,score=0,yaw=0,shake=0,turn=null,dust=[],count=0;
+try{bank=+localStorage.getItem('bank')||0;who=+localStorage.getItem('who')||0}catch(e){}
+const save=()=>{try{localStorage.setItem('bank',bank);localStorage.setItem('who',who)}catch(e){}};
+const paint=()=>P.children[0].material.color.setHex(chars[who][1]);
+function menu(title){$('menu').style.display='block';$('menu').innerHTML='<h2>'+title+'</h2>कुल सिक्के: <b>'+bank+'</b><br>'+chars.map((c,i)=>'<button data-i="'+i+'" style="margin:4px;padding:8px;font-size:15px">'+(i==who?'✅ ':'')+c[0]+(bank<c[2]?' 🔒'+c[2]:'')+'</button>').join('')+'<br>स्वाइप: मुड़ो, लेन बदलो, कूदो, फिसलो<br><b>खेलने के लिए यहाँ टच करो</b>'}
+$('menu').addEventListener('pointerdown',e=>{const i=e.target.dataset.i;if(i==null)return;e.stopPropagation();if(bank>=chars[i][2]){who=+i;save();paint();menu('किरदार चुनो')}});
+function reset(){items.forEach(o=>S.remove(o));items=[];turn=null;lane=0;vy=py=slide=coins=dist=gap=mag=dbl=score=yaw=shake=count=0;sh=false;speed=12+level;m={c:0,d:0,j:0,s:0,u:0,p:0};P.position.x=0;K.position.z=2.5;paint();hud()}
+function hud(){const g=goal(),r=(n,a,b)=>(a>=b?'✅ ':'⬜ ')+n+' '+Math.min(a|0,b)+'/'+b+'<br>';
+ $('hud').innerHTML='<b>लेवल '+level+'</b> · स्कोर '+(score|0)+' · सिक्के '+coins+'<br>'+r('सिक्के',m.c,g.c)+r('दौड़ो',m.d,g.d)+r('कूदो',m.j,g.j)+r('फिसलो',m.s,g.s)+r('मुड़ो',m.u,g.u)+r('पावर लो',m.p,g.p)+(mag>0?'🧲 ':'')+(dbl>0?'✖️2 ':'')+(sh?'🛡️':'')+(turn?'<div style="text-align:center;font-size:44px">'+(turn.dir=='L'?'⬅️ बाएँ मुड़ो':'दाएँ मुड़ो ➡️')+'</div>':'')}
+function add(g,k,x,z){g.k=k;g.position.x=x;g.position.z=z;S.add(g);items.push(g);return g}
+function ring(c,r,t){const o=new THREE.Mesh(new THREE.TorusGeometry(r,t,8,16),M(c));o.position.y=1;return o}
+function spawn(){const lanes=[-1,0,1].sort(()=>Math.random()-.5);count++;
+ if(count%7==0){const g=new THREE.Group();box(9,4,.8,0x7b7564,0,2,0,g);turn=add(g,5,0,-60);turn.dir=Math.random()<.5?'L':'R';gap=45;return}
+ const n=Math.random()<.4?2:1;
+ for(let i=0;i<n;i++){const k=[0,1,2,4][Math.random()*4|0],g=new THREE.Group();
+  if(k==0)box(1.6,.7,.6,0x7a4a22,0,.35,0,g);
+  if(k==1){box(1.8,.6,.6,0x5c6b4f,0,1.8,0,g);box(.15,2,.15,0x5c6b4f,-.85,1,0,g);box(.15,2,.15,0x5c6b4f,.85,1,0,g)}
+  if(k==2)box(1.6,2.8,1,0x6d6a63,0,1.4,0,g);
+  if(k==4)box(2.1,.05,2.2,0x050505,0,.04,0,g);
+  add(g,k,lanes[i]*2.2,-60)}
+ for(let i=0;i<4;i++)add(ring(0xffc300,.3,.1),3,lanes[2]*2.2,-58-i*1.6);
+ if(Math.random()<.2){const k=6+(Math.random()*3|0);add(ring([0xff0033,0x00d5ff,0x39ff14][k-6],.5,.2),k,lanes[2]*2.2,-66)}}
+function end(){on=false;wait=Date.now()+700;K.position.z=1;bank+=coins;save();beep(90);menu('पकड़े गए! स्कोर '+(score|0))}
+function act(a){if(!on)return;
+ if(turn&&turn.position.z>-30&&(a=='L'||a=='R')){if(a==turn.dir)turned();return}
+ if(a=='L'&&lane>-1)lane--;if(a=='R'&&lane<1)lane++;
+ if(a=='U'&&py==0){vy=11;slide=0;m.j++;beep(400)}
+ if(a=='D'){slide=.8;if(py>0)vy=-14;m.s++;beep(250)}}
+function turned(){yaw=turn.dir=='L'?1.2:-1.2;S.remove(turn);items=items.filter(o=>o!==turn);turn=null;m.u++;gap=10;beep(600)}
+let sx,sy,used=true;
+addEventListener('pointerdown',e=>{sx=e.clientX;sy=e.clientY;used=false;
+ if(!on&&window.THREE&&Date.now()>wait){try{ac=ac||new AudioContext()}catch(_){}reset();on=true;used=true;$('menu').style.display='none'}});
+addEventListener('pointermove',e=>{if(used)return;const x=e.clientX-sx,y=e.clientY-sy;
+ if(Math.max(Math.abs(x),Math.abs(y))<30)return;used=true;act(Math.abs(x)>Math.abs(y)?(x>0?'R':'L'):(y>0?'D':'U'))});
+addEventListener('keydown',e=>{const a={ArrowLeft:'L',ArrowRight:'R',ArrowUp:'U',ArrowDown:'D'}[e.key];if(a)act(a)});
+function run(g,a){g.limbs.forEach((l,i)=>l.rotation.x=Math.sin(a+(i==1||i==2?Math.PI:0)))}
+function update(d){
+ const v=speed*d;speed=Math.min(30,speed+.15*d);dist+=v;m.d+=v;t+=d*14;mag-=d;dbl-=d;score+=v*(dbl>0?2:1);
+ P.position.x+=(lane*2.2-P.position.x)*Math.min(1,d*14);
+ vy-=30*d;py=Math.max(0,py+vy*d);if(py==0)vy=0;slide=Math.max(0,slide-d);
+ for(const g of deco){g.position.z+=v;if(g.position.z>8)g.position.z-=84}
+ for(const l of lines){l.position.z+=v;if(l.position.z>6)l.position.z-=75}
+ if((gap-=v)<=0){gap=17;spawn()}
+ if(py==0&&Math.random()<.4){const p=box(.15,.15,.15,0xc8b48a,P.position.x+Math.random()-.5,.1,.4);p.life=.4;dust.push(p)}
+ for(const o of items.slice()){if(!on)break;o.position.z+=v;const z=o.position.z,k=o.k,near=Math.abs(o.position.x-P.position.x)<1;let gone=z>8;
+  if(k==3){o.rotation.y+=d*5;if(mag>0&&z>-14){o.position.x+=(P.position.x-o.position.x)*d*10;o.position.z+=v}
+   if(Math.abs(o.position.x-P.position.x)<1&&Math.abs(o.position.z)<1&&(py<1.4||mag>0)){const n=dbl>0?2:1;coins+=n;m.c+=n;score+=10*n;gone=true;beep(900)}}
+  else if(k>5){o.rotation.y+=d*3;if(near&&Math.abs(z)<1){if(k==6)mag=8;if(k==7)sh=true;if(k==8)dbl=8;m.p++;gone=true;beep(1100)}}
+  else{const hit=k==5?z>-.6:near&&Math.abs(z)<(k==4?.9:.6)&&(k==0?py<.7:k==1?!(slide>0&&py<.5):k==4?py<.2:py<2.8);
+   if(hit){if(sh){sh=false;shake=.5;beep(150);if(k==5){turned();continue}gone=true}else{end();break}}}
+  if(gone){S.remove(o);items.splice(items.indexOf(o),1)}}
+ if(on){K.position.z+=(9-K.position.z)*d*.35;
+  const g=goal();if(Object.keys(g).every(k=>m[k]>=g[k])){level++;for(const k in m)m[k]=0;speed+=1.5;bank+=25;save();beep(1300);try{localStorage.setItem('lv',level)}catch(e){}}
+  hud()}}
+let last=0;
+function loop(now){const d=Math.min(.033,(now-last)/1000);last=now;
+ if(on)update(d);
+ dust=dust.filter(p=>{p.position.z+=d*6;p.position.y+=d;if((p.life-=d)>0)return true;S.remove(p);return false});
+ yaw*=Math.pow(.02,d);shake=Math.max(0,shake-d);
+ P.position.y=py;P.scale.y=slide>0?.45:1;run(P,t);run(K,t);K.position.x+=(P.position.x-K.position.x)*.08;
+ cam.position.set(P.position.x*.5,4.2+(on?Math.sin(t)*.05:0),7);cam.lookAt(P.position.x*.5,1.4,-6);
+ cam.rotation.y+=yaw;cam.position.x+=(Math.random()-.5)*shake;R.render(S,cam);requestAnimationFrame(loop)}
+if(window.THREE){reset();menu('Temple Runner 3D');requestAnimationFrame(loop)}
+</script>
+</body>
+</html>
